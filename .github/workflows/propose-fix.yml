@@ -79,11 +79,18 @@ jobs:
       - name: Propose changes (no GitHub token)
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          MODEL: ${{ vars.AUTOFIX_OPENAI_MODEL || 'gpt-5.4' }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          MODEL: ${{ vars.AUTOFIX_MODEL || vars.AUTOFIX_OPENAI_MODEL || 'openai/gpt-5.4' }}
         run: |
-          [[ -n "$OPENAI_API_KEY" ]] || { echo 'Set the OPENAI_API_KEY secret'; exit 1; }
+          case "$MODEL" in
+            anthropic/*) key=ANTHROPIC_API_KEY ;;
+            openai/*) key=OPENAI_API_KEY ;;
+            */*) echo 'GitHub Actions supports OpenAI and Anthropic API keys, not Pi OAuth'; exit 1 ;;
+            *) key=OPENAI_API_KEY ;; # Legacy bare OpenAI model IDs.
+          esac
+          [[ -n "${!key}" ]] || { echo "Set the $key secret"; exit 1; }
           docker run --rm --log-driver none --read-only --pids-limit 256 --memory 3g --cap-drop ALL --security-opt no-new-privileges \
-            --user "$(id -u):$(id -g)" --tmpfs /tmp:exec,mode=1777 --env HOME=/tmp --env OPENAI_API_KEY \
+            --user "$(id -u):$(id -g)" --tmpfs /tmp:exec,mode=1777 --env HOME=/tmp --env "$key" \
             --mount "type=bind,src=$RUNNER_TEMP/candidate,dst=/target" \
             --mount "type=bind,src=$RUNNER_TEMP/issue.txt,dst=/issue.txt,readonly" \
             pi-autofix node /app/dist/cli.js --repo /target --issue /issue.txt --propose-only --model "$MODEL" \
