@@ -1,0 +1,165 @@
+name: Propose a fix
+
+on:
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: Open issue number in the configured target repository
+        required: true
+        type: string
+      publish:
+        description: Open a draft PR after verification and environment approval
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: autofix-${{ inputs.issue }}
+  cancel-in-progress: false
+
+jobs:
+  propose:
+    if: github.ref_name == github.event.repository.default_branch && github.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      base_sha: ${{ steps.snapshot.outputs.sha }}
+      base_branch: ${{ steps.intake.outputs.branch }}
+    env:
+      TARGET_REPO: ${{ vars.AUTOFIX_TARGET_REPO }}
+      ISSUE: ${{ inputs.issue }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Read issue from configured target
+        id: intake
+        run: |
+          [[ "$TARGET_REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { echo 'Set AUTOFIX_TARGET_REPO to owner/repo'; exit 1; }
+          [[ "$ISSUE" =~ ^[1-9][0-9]{0,9}$ ]] || { echo 'Enter a positive issue number'; exit 1; }
+          repo=$(curl -fsS --max-time 20 "https://api.github.com/repos/$TARGET_REPO")
+          jq -e '.visibility == "public" and (.archived | not)' <<< "$repo" >/dev/null || {
+            echo 'Configure a public, non-archived target'; exit 1;
+          }
+          branch=$(jq -er .default_branch <<< "$repo")
+          git check-ref-format "refs/heads/$branch"
+          printf 'branch=%s\n' "$branch" >> "$GITHUB_OUTPUT"
+          curl -fsS --max-time 20 "https://api.github.com/repos/$TARGET_REPO/issues/$ISSUE" > "$RUNNER_TEMP/issue.json"
+          jq -er 'select(.state == "open" and .pull_request == null) | "Issue #\(.number): \(.title)\n\n\(.body // "")"' \
+            "$RUNNER_TEMP/issue.json" > "$RUNNER_TEMP/issue.txt"
+
+      - name: Check out public target
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: ${{ vars.AUTOFIX_TARGET_REPO }}
+          ref: refs/heads/${{ steps.intake.outputs.branch }}
+          path: target
+          persist-credentials: false
+
+      - name: Prepare candidate and build runner
+        id: snapshot
+        run: |
+          git -C target ls-files --stage | awk '$1 == "120000" || $1 == "160000" { bad=1 } END { exit bad }' || {
+            echo 'Targets with symlinks or submodules are not supported'; exit 1;
+          }
+          mkdir "$RUNNER_TEMP/candidate" "$RUNNER_TEMP/artifact"
+          git -C target checkout-index --all --prefix="$RUNNER_TEMP/candidate/"
+          sha=$(git -C target rev-parse HEAD)
+          printf '%s\n' "$sha" > "$RUNNER_TEMP/artifact/base-commit.txt"
+          printf 'sha=%s\n' "$sha" >> "$GITHUB_OUTPUT"
+          docker build --tag pi-autofix .
+
+      - name: Propose changes (no GitHub token)
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          MODEL: ${{ vars.AUTOFIX_OPENAI_MODEL || 'gpt-5.4' }}
+        run: |
+          [[ -n "$OPENAI_API_KEY" ]] || { echo 'Set the OPENAI_API_KEY secret'; exit 1; }
+          docker run --rm --log-driver none --read-only --pids-limit 256 --memory 3g --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --tmpfs /tmp:exec,mode=1777 --env HOME=/tmp --env OPENAI_API_KEY \
+            --mount "type=bind,src=$RUNNER_TEMP/candidate,dst=/target" \
+            --mount "type=bind,src=$RUNNER_TEMP/issue.txt,dst=/issue.txt,readonly" \
+            pi-autofix node /app/dist/cli.js --repo /target --issue /issue.txt --propose-only --model "$MODEL" \
+            >/dev/null 2>&1 || { echo 'Pi failed. Check model access, API key, and runner limits.'; exit 1; }
+
+      - name: Export proposed patch
+        run: bash scripts/make-patch.sh "$PWD/target" "$RUNNER_TEMP/candidate" "$RUNNER_TEMP/artifact/fix.patch"
+
+      - name: Verify exact patch (no API or GitHub token)
+        env:
+          VERIFY_COMMAND: ${{ vars.AUTOFIX_VERIFY_COMMAND }}
+        run: |
+          [[ "$VERIFY_COMMAND" =~ [^[:space:]] ]] || { echo 'Set AUTOFIX_VERIFY_COMMAND'; exit 1; }
+          mkdir "$RUNNER_TEMP/verify"
+          git -C target checkout-index --all --prefix="$RUNNER_TEMP/verify/"
+          (cd "$RUNNER_TEMP/verify" && git apply "$RUNNER_TEMP/artifact/fix.patch")
+          docker run --rm --log-driver none --read-only --pids-limit 256 --memory 3g --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --tmpfs /tmp:exec,mode=1777 --env HOME=/tmp \
+            --mount "type=bind,src=$RUNNER_TEMP/verify,dst=/target" --workdir /target \
+            pi-autofix bash -c "$VERIFY_COMMAND" \
+            >/dev/null 2>&1 || { echo 'Verification command failed'; exit 1; }
+
+      - name: Upload verified patch for review
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: issue-${{ inputs.issue }}-patch
+          path: ${{ runner.temp }}/artifact/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    if: inputs.publish
+    needs: propose
+    runs-on: ubuntu-latest
+    environment: autofix-publish
+    timeout-minutes: 5
+    env:
+      TARGET_REPO: ${{ vars.AUTOFIX_TARGET_REPO }}
+      ISSUE: ${{ inputs.issue }}
+      BASE_SHA: ${{ needs.propose.outputs.base_sha }}
+      BASE_BRANCH: ${{ needs.propose.outputs.base_branch }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: ${{ vars.AUTOFIX_TARGET_REPO }}
+          ref: ${{ needs.propose.outputs.base_sha }}
+          path: target
+          persist-credentials: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: issue-${{ inputs.issue }}-patch
+          path: ${{ runner.temp }}/artifact
+      - name: Validate patch without checking out proposed files
+        working-directory: target
+        run: |
+          [[ $(git rev-parse HEAD) == "$BASE_SHA" ]]
+          [[ $(< "$RUNNER_TEMP/artifact/base-commit.txt") == "$BASE_SHA" ]]
+          bash ../scripts/validate-patch.sh "$RUNNER_TEMP/artifact/fix.patch" > "$RUNNER_TEMP/tree"
+      - name: Push separate branch and open draft PR
+        working-directory: target
+        env:
+          GH_TOKEN: ${{ secrets.AUTOFIX_PUBLISH_TOKEN }}
+        run: |
+          [[ -n "$GH_TOKEN" ]] || { echo 'Set AUTOFIX_PUBLISH_TOKEN in the autofix-publish environment'; exit 1; }
+          [[ $(gh api "repos/$TARGET_REPO" --jq .default_branch) == "$BASE_BRANCH" ]]
+          [[ $(gh api --method GET "repos/$TARGET_REPO/commits" -f sha="$BASE_BRANCH" -F per_page=1 --jq '.[0].sha') == "$BASE_SHA" ]] || {
+            echo 'The target branch advanced. Start a new run.'; exit 1;
+          }
+          branch="pi-autofix/issue-$ISSUE-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          commit=$(git -c user.name='Pi Autofix' -c user.email='pi-autofix@users.noreply.github.com' \
+            commit-tree "$(< "$RUNNER_TEMP/tree")" -p "$BASE_SHA" -m "fix: propose fix for issue #$ISSUE")
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
+            push --force-with-lease="refs/heads/$branch:" "https://github.com/$TARGET_REPO.git" "$commit:refs/heads/$branch"
+          gh pr create --repo "$TARGET_REPO" --base "$BASE_BRANCH" --head "$branch" --draft \
+            --title "fix: propose fix for issue #$ISSUE" \
+            --body "Fixes #$ISSUE. Generated by [Pi Autofix]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID). Review the patch and verification before merging."
