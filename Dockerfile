@@ -6,4 +6,5 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY tsconfig.json ./
 COPY src/ ./src/
+COPY skills/code-review/SKILL.md ./skills/code-review/SKILL.md
 RUN pnpm build

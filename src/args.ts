@@ -1,10 +1,10 @@
 import { parseArgs } from "node:util";
 import { resolve } from "node:path";
 
-export const usage = `Usage: pi-autofix --repo PATH --issue FILE (--check COMMAND | --propose-only) [--model [PROVIDER/]MODEL]
+export const usage = `Usage: pi-autofix --repo PATH --issue FILE (--check COMMAND | --propose-only | --review PATCH) [--model [PROVIDER/]MODEL]
 
 Providers: openai (default), openai-codex, anthropic. Uses Pi's configured credentials.
-Use --propose-only when verification runs separately.
+Use --propose-only when verification runs separately. Pass --feedback FILE to provide prior findings.
 Example: pnpm start --repo /tmp/my-repo --issue /tmp/issue.txt --check 'pnpm test'`;
 
 export function parseOptions(args: string[]) {
@@ -15,6 +15,8 @@ export function parseOptions(args: string[]) {
       issue: { type: "string" },
       check: { type: "string" },
       "propose-only": { type: "boolean" },
+      review: { type: "string" },
+      feedback: { type: "string" },
       model: { type: "string", default: "gpt-5.4" },
       help: { type: "boolean", short: "h" },
     },
@@ -23,8 +25,10 @@ export function parseOptions(args: string[]) {
   });
   if (values.help) return null;
   const proposeOnly = values["propose-only"] === true;
+  const modes = Number(proposeOnly) + Number(values.check !== undefined) + Number(values.review !== undefined);
   if (positionals.length || !values.repo?.trim() || !values.issue?.trim() || !values.model?.trim()
-      || (proposeOnly ? values.check !== undefined : !values.check?.trim())) {
+      || modes !== 1 || values.check?.trim() === "" || values.review?.trim() === ""
+      || (values.feedback !== undefined && (values.check !== undefined || !values.feedback.trim()))) {
     throw new Error(`Missing or invalid arguments.\n\n${usage}`);
   }
   const parts = values.model.trim().split("/");
@@ -33,5 +37,8 @@ export function parseOptions(args: string[]) {
   if (provider !== "openai" && provider !== "openai-codex" && provider !== "anthropic") {
     throw new Error("Unsupported provider. Use openai, openai-codex, or anthropic.");
   }
-  return { repo: resolve(values.repo), issue: resolve(values.issue), check: values.check, provider, model };
+  return {
+    repo: resolve(values.repo), issue: resolve(values.issue), check: values.check, provider, model,
+    review: values.review && resolve(values.review), feedback: values.feedback && resolve(values.feedback),
+  };
 }

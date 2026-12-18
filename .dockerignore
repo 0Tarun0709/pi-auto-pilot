@@ -5,3 +5,6 @@
 !tsconfig.json
 !src/
 !src/**
+!skills/
+!skills/code-review/
+!skills/code-review/SKILL.md
