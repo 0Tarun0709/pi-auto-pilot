@@ -1,0 +1,29 @@
+# GitHub integration reference
+
+Use [shaftoe/pi-coding-agent-action](https://github.com/shaftoe/pi-coding-agent-action) as the reference for GitHub event handling and Pi integration. In particular, consult its [example workflow](https://github.com/shaftoe/pi-coding-agent-action/blob/develop/.github/workflows/pi.yml), [action inputs](https://github.com/shaftoe/pi-coding-agent-action/blob/develop/action.yml), and [security guidance](https://github.com/shaftoe/pi-coding-agent-action#securing-your-workflows). The links track its development branch and may change.
+
+Our runner remains independent of the hosting provider. We do **not** invoke the reference action directly: its example runs Pi with GitHub write permissions, while our intended design separates agent execution from publishing. Disabling its built-in GitHub tools would not stop shell commands from accessing credentials.
+
+## Run the GitHub pilot
+
+Push this project to a GitHub repository with Actions enabled and restrict write access to trusted maintainers. In its **Settings → Secrets and variables → Actions**, set:
+
+| Kind | Name | Example |
+| --- | --- | --- |
+| Variable | `AUTOFIX_TARGET_REPO` | `owner/public-node-repo` |
+| Variable | `AUTOFIX_VERIFY_COMMAND` | `pnpm install --frozen-lockfile && pnpm test` |
+| Secret | `OPENAI_API_KEY` | A dedicated OpenAI project key |
+| Optional variable | `AUTOFIX_OPENAI_MODEL` | Defaults to `gpt-5.4`; use a model available to your key |
+
+Go to **Actions → Propose a fix → Run workflow**, select the default branch, and enter an open issue number in the target. GitHub requires write access to dispatch the workflow; this project’s maintainers control the target and verification command. The workflow supports trusted public Node.js targets only. It has no GitHub write permission and neither container receives a GitHub token. Only the proposal container receives the OpenAI key. It verifies the exported patch in a fresh snapshot rather than testing files left behind by Pi. Container output is not published to Actions logs.
+
+Download `issue-<number>-patch` from a successful run. Inspect `fix.patch` as untrusted content and check out the commit in `base-commit.txt` before trying `git apply --check fix.patch`. Repos that require symlinks, submodules, or candidate files over 1 MiB are outside the pilot’s scope.
+
+## Optional: open a draft pull request
+
+1. In the runner repo, create the `autofix-publish` GitHub environment. Configure required reviewers, prevent self-review, and restrict deployments to the default branch. **Leave publishing off if your GitHub plan doesn't support these protections.** Naming an environment in YAML does not enforce approval by itself.
+2. Add `AUTOFIX_PUBLISH_TOKEN` to that environment, not the repo-wide secrets. For the pilot, use a fine-grained PAT restricted to the target repository with **Contents: read/write** and **Pull requests: read/write**. Check that the target's branch rules allow creation of `pi-autofix/*` branches.
+3. Check the target's CI **before** publishing. Pushing a branch or opening a same-repo draft PR can trigger workflows using a PAT. Make sure workflows that execute proposal code get no secrets or write permissions. If you can't guarantee that, leave publishing off and review the artifact instead.
+4. Select `publish` when dispatching. Review the patch artifact before approving the environment. The publisher uses a separate runner, checks the exact base, and accepts only non-executable files under `src/`, `test/`, or `tests/`. It does not check out or run proposed code. If the target branch advanced, start a new run. If the push succeeds but PR creation fails, the run's `pi-autofix/issue-*` branch may remain; clean it up manually.
+
+Containers are not a complete sandbox. Network egress is not restricted in this pilot, and issue or repository content may contain prompt injection. Commands run by the agent can access the OpenAI key; use a dedicated, restricted key and monitor spend. Do not use the workflow on a self-hosted runner or for untrusted targets. For further design guidance see [GitHub Agentic Workflows security architecture](https://github.github.com/gh-aw/introduction/architecture/).
