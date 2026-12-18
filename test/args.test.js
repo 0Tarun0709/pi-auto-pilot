@@ -17,7 +17,20 @@ test("accepts proposal-only mode without a verification command", () => {
 test("parses options and help", () => {
   const result = parseOptions(["--repo", ".", "--issue", "bug.txt", "--check", "pnpm test", "--model", "gpt-5.4"]);
   assert.equal(result.check, "pnpm test");
+  assert.equal(result.provider, "openai");
   assert.equal(result.model, "gpt-5.4");
   assert.ok(result.repo.startsWith("/"));
   assert.equal(parseOptions(["--help"]), null);
+});
+
+test("accepts qualified model IDs for OpenAI, Codex, and Claude", () => {
+  const args = ["--repo", ".", "--issue", "bug.txt", "--propose-only"];
+  for (const [provider, model] of [["openai", "gpt-5.4"], ["openai-codex", "gpt-6.2-sol"], ["anthropic", "claude-sonnet-4-6"]]) {
+    const result = parseOptions([...args, "--model", `${provider}/${model}`]);
+    assert.equal(result.provider, provider);
+    assert.equal(result.model, model);
+  }
+  assert.throws(() => parseOptions([...args, "--model", "invalid/model"]), /Unsupported provider/);
+  assert.throws(() => parseOptions([...args, "--model", "openai/"]), /Use --model/);
+  assert.throws(() => parseOptions([...args, "--model", "openai/gpt/extra"]), /Use --model/);
 });

@@ -9,11 +9,15 @@ async function main() {
   if (!(await stat(options.repo)).isDirectory()) throw new Error("Repository path must be a directory");
   const issue = await readFile(options.issue, "utf8");
   if (!issue.trim()) throw new Error("Issue file is empty");
-  if (!process.env.OPENAI_API_KEY) throw new Error("Set OPENAI_API_KEY before running");
-
   const modelRuntime = await ModelRuntime.create();
-  const model = modelRuntime.getModel("openai", options.model);
-  if (!model) throw new Error(`Unknown OpenAI model: ${options.model}`);
+  const model = modelRuntime.getModel(options.provider, options.model);
+  if (!model) throw new Error(`Unknown model: ${options.provider}/${options.model}. Use Pi's /model to find model IDs.`);
+  if (!modelRuntime.hasConfiguredAuth(options.provider)) {
+    const login = `sign in with Pi (/login ${options.provider})`;
+    const help = options.provider === "openai-codex" ? login
+      : options.provider === "openai" ? `set OPENAI_API_KEY or ${login}` : "set ANTHROPIC_API_KEY";
+    throw new Error(`No credentials configured for ${options.provider}; ${help}.`);
+  }
   const settingsManager = SettingsManager.inMemory();
   const resourceLoader = new DefaultResourceLoader({
     cwd: options.repo,
@@ -47,6 +51,7 @@ async function main() {
     }
   } finally {
     session.dispose();
+    await modelRuntime.settleCredentialWrites();
   }
   if (options.check === undefined) return;
   const check = options.check;

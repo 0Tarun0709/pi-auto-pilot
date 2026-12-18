@@ -5,21 +5,31 @@ A standalone Pi SDK runner for investigating and fixing a bug in a local checkou
 ## Requirements
 
 - Node.js 22.19 or newer and pnpm 11
-- An OpenAI API key
+- Pi credentials for the selected provider (see below)
 - A disposable checkout of a trusted repository
 
 ```sh
 pnpm install
 pnpm build
-export OPENAI_API_KEY='your-key'
-pnpm start --repo /path/to/checkout --issue /path/to/issue.txt --check 'pnpm test'
+pnpm start --repo /path/to/checkout --issue /path/to/issue.txt --check 'pnpm test' \
+  --model openai-codex/gpt-6.2-sol
 ```
 
-The issue file is plain text. `--check` is a shell command you choose for the target project. It runs after Pi finishes; a nonzero exit makes the runner fail. Use `--model MODEL` to select another OpenAI model (default `gpt-5.4`). Run `pnpm start --help` for options. Review changes in the checkout with `git diff` and `git status`; new files also appear in the latter. Changes remain in place even on failure.
+The issue file is plain text. `--check` is a shell command you choose for the target project. It runs after Pi finishes; a nonzero exit makes the runner fail. Run `pnpm start --help` for options. Review changes in the checkout with `git diff` and `git status`; new files also appear in the latter. Changes remain in place even on failure.
+
+### Choose a provider
+
+| `--model` example | Credentials |
+| --- | --- |
+| `openai-codex/gpt-6.2-sol` | Existing Pi Codex login (`/login openai-codex`); no API key needed |
+| `openai/gpt-5.4` (default) | `OPENAI_API_KEY` or OpenAI credentials saved in Pi |
+| `anthropic/claude-sonnet-4-6` | `ANTHROPIC_API_KEY` or Anthropic credentials saved in Pi |
+
+Use Pi's `/model` to find models available to your account. Bare model IDs still select `openai`. Don't copy your Pi auth file into the project or GitHub Actions.
 
 ## Security
 
-**This runner is not a sandbox.** Pi can run arbitrary shell commands, access files and environment variables, and use the network with the permissions of the running user. Issue text, repository instructions, code, dependencies, and test commands can all be malicious; prompt instructions are not a security boundary. Run only in a disposable isolated environment with restricted credentials and network access. The OpenAI API key is accessible to code in the environment; use a limited key and spending limits. Do not expose Git write credentials to the runner. Pi sends relevant repository and issue content to the model provider.
+**This runner is not a sandbox.** Pi can run arbitrary shell commands, access files and environment variables, and use the network with the permissions of the running user. Issue text, repository instructions, code, dependencies, and test commands can all be malicious; prompt instructions are not a security boundary. Run only in a disposable isolated environment with restricted credentials and network access. Code running locally can access your Pi login files and any API keys in the environment. Use a dedicated key with spending limits for automation. Do not expose Git write credentials to the runner. Pi sends relevant repository and issue content to the model provider.
 
 Extensions, skills, prompt templates and themes are disabled by default. Repository context files such as `AGENTS.md` may still be loaded; only use trusted repositories. The verification command is supplied by the operator, not the issue. Passing checks is not proof that a change is safe or correct.
 
