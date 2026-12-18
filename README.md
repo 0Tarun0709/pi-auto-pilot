@@ -35,4 +35,4 @@ Extensions, skills, prompt templates and themes are disabled by default. Reposit
 
 ## GitHub pilot
 
-Use the manual **Propose a fix** workflow to generate and verify a patch for an issue in a trusted public Node.js repository. By default it only uploads a patch. Optional draft PR publishing uses a separate job and requires a protected GitHub environment. See [GitHub setup and publishing safeguards](docs/github-integration.md). Bitbucket can later use the same runner with a different integration.
+Use the manual **Propose a fix** workflow for an issue in a trusted public Node.js repository. Pi proposes a patch, a fresh Pi session reviews it, and a separate container runs your verification command. Review or check failures feed the next attempt, up to three attempts. By default it only uploads a patch that cleared both gates. Optional draft PR publishing uses a separate job and requires a protected GitHub environment. See [GitHub setup and publishing safeguards](docs/github-integration.md). Bitbucket can later use the same runner with a different integration.

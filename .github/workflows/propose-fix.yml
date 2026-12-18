@@ -63,55 +63,25 @@ jobs:
           path: target
           persist-credentials: false
 
-      - name: Prepare candidate and build runner
+      - name: Record base and build runner
         id: snapshot
         run: |
           git -C target ls-files --stage | awk '$1 == "120000" || $1 == "160000" { bad=1 } END { exit bad }' || {
             echo 'Targets with symlinks or submodules are not supported'; exit 1;
           }
-          mkdir "$RUNNER_TEMP/candidate" "$RUNNER_TEMP/artifact"
-          git -C target checkout-index --all --prefix="$RUNNER_TEMP/candidate/"
+          mkdir "$RUNNER_TEMP/artifact"
           sha=$(git -C target rev-parse HEAD)
           printf '%s\n' "$sha" > "$RUNNER_TEMP/artifact/base-commit.txt"
           printf 'sha=%s\n' "$sha" >> "$GITHUB_OUTPUT"
           docker build --tag pi-autofix .
 
-      - name: Propose changes (no GitHub token)
+      - name: Propose, review, and verify (up to three attempts)
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           MODEL: ${{ vars.AUTOFIX_MODEL || vars.AUTOFIX_OPENAI_MODEL || 'openai/gpt-5.4' }}
-        run: |
-          case "$MODEL" in
-            anthropic/*) key=ANTHROPIC_API_KEY ;;
-            openai/*) key=OPENAI_API_KEY ;;
-            */*) echo 'GitHub Actions supports OpenAI and Anthropic API keys, not Pi OAuth'; exit 1 ;;
-            *) key=OPENAI_API_KEY ;; # Legacy bare OpenAI model IDs.
-          esac
-          [[ -n "${!key}" ]] || { echo "Set the $key secret"; exit 1; }
-          docker run --rm --log-driver none --read-only --pids-limit 256 --memory 3g --cap-drop ALL --security-opt no-new-privileges \
-            --user "$(id -u):$(id -g)" --tmpfs /tmp:exec,mode=1777 --env HOME=/tmp --env "$key" \
-            --mount "type=bind,src=$RUNNER_TEMP/candidate,dst=/target" \
-            --mount "type=bind,src=$RUNNER_TEMP/issue.txt,dst=/issue.txt,readonly" \
-            pi-autofix node /app/dist/cli.js --repo /target --issue /issue.txt --propose-only --model "$MODEL" \
-            >/dev/null 2>&1 || { echo 'Pi failed. Check model access, API key, and runner limits.'; exit 1; }
-
-      - name: Export proposed patch
-        run: bash scripts/make-patch.sh "$PWD/target" "$RUNNER_TEMP/candidate" "$RUNNER_TEMP/artifact/fix.patch"
-
-      - name: Verify exact patch (no API or GitHub token)
-        env:
           VERIFY_COMMAND: ${{ vars.AUTOFIX_VERIFY_COMMAND }}
-        run: |
-          [[ "$VERIFY_COMMAND" =~ [^[:space:]] ]] || { echo 'Set AUTOFIX_VERIFY_COMMAND'; exit 1; }
-          mkdir "$RUNNER_TEMP/verify"
-          git -C target checkout-index --all --prefix="$RUNNER_TEMP/verify/"
-          (cd "$RUNNER_TEMP/verify" && git apply "$RUNNER_TEMP/artifact/fix.patch")
-          docker run --rm --log-driver none --read-only --pids-limit 256 --memory 3g --cap-drop ALL --security-opt no-new-privileges \
-            --user "$(id -u):$(id -g)" --tmpfs /tmp:exec,mode=1777 --env HOME=/tmp \
-            --mount "type=bind,src=$RUNNER_TEMP/verify,dst=/target" --workdir /target \
-            pi-autofix bash -c "$VERIFY_COMMAND" \
-            >/dev/null 2>&1 || { echo 'Verification command failed'; exit 1; }
+        run: bash scripts/propose-loop.sh "$PWD/target" "$RUNNER_TEMP"
 
       - name: Upload verified patch for review
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

@@ -25,7 +25,12 @@ cd "$candidate"
 git --git-dir="$gitdir" --work-tree="$PWD" read-tree HEAD
 git --git-dir="$gitdir" --work-tree="$PWD" add -A
 git --git-dir="$gitdir" --work-tree="$PWD" diff --cached --binary --no-ext-diff --no-textconv --no-renames HEAD > "$patch"
-if [[ ! -s "$patch" ]] || (( $(wc -c < "$patch") > 1048576 )); then
-  echo 'No patch produced, or patch exceeds 1 MiB.' >&2
+if [[ ! -s "$patch" ]]; then
+  echo 'No patch produced.' >&2
+  if [[ ${4:-} == --allow-empty ]]; then exit 0; fi
+  exit 1
+fi
+if (( $(wc -c < "$patch") > 1048576 )); then
+  echo 'Patch exceeds 1 MiB.' >&2
   exit 1
 fi
