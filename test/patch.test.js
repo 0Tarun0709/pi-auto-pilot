@@ -39,6 +39,36 @@ test("exports new and modified files without staging anything in the base checko
   assert.equal(readFileSync(join(base, "new.txt"), "utf8"), "regression test\n");
 });
 
+test("exports and validates dependency metadata, not installed files", (t) => {
+  const { candidate, patch, run, validate } = fixture(t);
+  for (const parent of [candidate, join(candidate, "src")]) {
+    const installed = join(parent, "node_modules");
+    mkdirSync(join(installed, ".git"), { recursive: true });
+    symlinkSync("missing", join(installed, "link"));
+    writeFileSync(join(installed, "large.js"), Buffer.alloc(1048577));
+  }
+  writeFileSync(join(candidate, "package.json"), '{"dependencies":{"semver":"7.7.4"}}\n');
+  writeFileSync(join(candidate, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
+  const result = run();
+  assert.equal(result.status, 0, result.stderr);
+  const output = readFileSync(patch, "utf8");
+  assert.match(output, /package\.json/);
+  assert.match(output, /pnpm-lock\.yaml/);
+  assert.doesNotMatch(output, /node_modules/);
+  const staged = validate();
+  assert.equal(staged.status, 0, staged.stderr);
+});
+
+test("rejects tracked node_modules rather than silently ignoring changes", (t) => {
+  const { base, candidate, git, run } = fixture(t);
+  mkdirSync(join(base, "node_modules"));
+  writeFileSync(join(base, "node_modules", "tracked.txt"), "vendored\n");
+  git("add", "node_modules");
+  git("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "vendor dependency");
+  writeFileSync(join(candidate, "src", "example.txt"), "fixed\n");
+  assert.match(run().stderr, /track node_modules/);
+});
+
 test("rejects empty proposals, symlinks and nested Git metadata", (t) => {
   const { candidate, run } = fixture(t);
   let result = run();
@@ -64,8 +94,15 @@ test("publisher validates and stages source changes without touching the checkou
   assert.equal(readFileSync(join(base, "src", "example.txt"), "utf8"), "old\n");
 });
 
-test("publisher rejects workflow changes and executable source files", (t) => {
-  const { candidate, git, run, validate } = fixture(t);
+test("publisher rejects workflow changes, executable files and installed packages", (t) => {
+  const { base, candidate, patch, git, run, validate } = fixture(t);
+  mkdirSync(join(base, "src", "node_modules"));
+  writeFileSync(join(base, "src", "node_modules", "extra.js"), "installed code\n");
+  git("add", "src/node_modules/extra.js");
+  writeFileSync(patch, git("diff", "--cached", "HEAD"));
+  git("reset", "--quiet", "HEAD");
+  assert.match(validate().stderr, /installed dependencies/);
+  git("reset", "--quiet", "HEAD");
   mkdirSync(join(candidate, ".github", "workflows"), { recursive: true });
   writeFileSync(join(candidate, ".github", "workflows", "bad.yml"), "name: example\n");
   assert.equal(run().status, 0);

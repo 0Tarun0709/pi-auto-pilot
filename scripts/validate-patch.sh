@@ -21,7 +21,13 @@ while IFS= read -r -d '' header && IFS= read -r -d '' path; do
     echo 'Patch changes an unsupported file mode.' >&2
     exit 1
   }
-  # shortcut: conventional source and test trees only; add explicit allowlists for other layouts.
+  case "/$path/" in
+    */node_modules/*) echo 'Patch contains installed dependencies.' >&2; exit 1 ;;
+  esac
+  case "$path" in
+    package.json|package-lock.json|pnpm-lock.yaml|yarn.lock|bun.lock) continue ;;
+  esac
+  # shortcut: conventional source and test trees plus root manifests; expand for other layouts as needed.
   [[ "$path" =~ ^(src|test|tests)/([A-Za-z0-9_][A-Za-z0-9_.-]*/)*[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]] || {
     echo 'Patch changes a path outside the publishing policy.' >&2
     exit 1
