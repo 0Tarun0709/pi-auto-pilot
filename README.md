@@ -21,7 +21,7 @@ The issue file is plain text. `--check` is a shell command you choose for the ta
 
 | `--model` example | Credentials |
 | --- | --- |
-| `openai-codex/gpt-6.2-sol` | Existing Pi Codex login (`/login openai-codex`); no API key needed |
+| `openai-codex/gpt-6.2-sol` | Existing Pi Codex login (`/login openai-codex`), or a short-lived `OPENAI_CODEX_ACCESS_TOKEN`; no API key needed |
 | `openai/gpt-5.4` (default) | `OPENAI_API_KEY` or OpenAI credentials saved in Pi |
 | `anthropic/claude-sonnet-4-6` | `ANTHROPIC_API_KEY` or Anthropic credentials saved in Pi |
 
@@ -35,4 +35,4 @@ Extension, skill, prompt template, and theme discovery is disabled. The proposer
 
 ## GitHub pilot
 
-Use the manual **Propose a fix** workflow for an issue in a trusted public Node.js repository. Pi proposes a patch, a fresh Pi session reviews it, and a separate container runs your verification command. The agent can install dependencies as needed; the exported patch keeps manifest and lockfile changes, not installed packages. Include a clean dependency install in your verification command. Review or check failures feed the next attempt, up to three attempts. By default it only uploads a patch that cleared both gates. Optional draft PR publishing uses a separate job and requires a protected GitHub environment. See [GitHub setup and publishing safeguards](docs/github-integration.md). Bitbucket can later use the same runner with a different integration.
+Use the manual **Propose a fix** workflow for an issue in a trusted Node.js repository. For private targets, host Auto Pilot in a private repository and configure a scoped `AUTOFIX_READ_TOKEN`. Pi proposes a patch, a fresh Pi session reviews it, and a separate container runs your verification command. The agent can install dependencies as needed; the exported patch keeps manifest and lockfile changes, not installed packages. Include a clean dependency install in your verification command. Review or check failures feed the next attempt, up to three attempts. By default it only uploads a patch that cleared both gates. Optional draft PR publishing uses a separate job and requires a protected GitHub environment. See [GitHub setup and publishing safeguards](docs/github-integration.md). Bitbucket can later use the same runner with a different integration.
