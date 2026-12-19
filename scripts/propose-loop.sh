@@ -7,7 +7,8 @@ work=$2
 case "$MODEL" in
   anthropic/*) key=ANTHROPIC_API_KEY ;;
   openai/*) key=OPENAI_API_KEY ;;
-  */*) echo 'GitHub Actions supports OpenAI and Anthropic API keys, not Pi OAuth'; exit 1 ;;
+  openai-codex/*) key=OPENAI_CODEX_ACCESS_TOKEN ;;
+  */*) echo 'Use an openai, openai-codex, or anthropic model'; exit 1 ;;
   *) key=OPENAI_API_KEY ;; # Legacy bare OpenAI model IDs.
 esac
 [[ -n "${!key:-}" ]] || { echo "Set the $key secret"; exit 1; }

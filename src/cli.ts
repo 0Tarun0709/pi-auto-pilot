@@ -2,6 +2,7 @@ import { readFile, stat } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { createAgentSession, DefaultResourceLoader, getAgentDir, ModelRuntime, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { parseOptions, usage } from "./args.js";
+import { codexAuth } from "./codex-auth.js";
 import { parseReview } from "./review.js";
 
 async function main() {
@@ -10,7 +11,9 @@ async function main() {
   if (!(await stat(options.repo)).isDirectory()) throw new Error("Repository path must be a directory");
   const issue = await readFile(options.issue, "utf8");
   if (!issue.trim()) throw new Error("Issue file is empty");
-  const modelRuntime = await ModelRuntime.create();
+  const access = process.env.OPENAI_CODEX_ACCESS_TOKEN;
+  delete process.env.OPENAI_CODEX_ACCESS_TOKEN;
+  const modelRuntime = await ModelRuntime.create(options.provider === "openai-codex" && access ? codexAuth(access) : undefined);
   const model = modelRuntime.getModel(options.provider, options.model);
   if (!model) throw new Error(`Unknown model: ${options.provider}/${options.model}. Use Pi's /model to find model IDs.`);
   if (!modelRuntime.hasConfiguredAuth(options.provider)) {

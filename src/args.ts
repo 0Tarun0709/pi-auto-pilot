@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 export const usage = `Usage: pi-autofix --repo PATH --issue FILE (--check COMMAND | --propose-only | --review PATCH) [--model [PROVIDER/]MODEL]
 
 Providers: openai (default), openai-codex, anthropic. Uses Pi's configured credentials.
+For Codex, OPENAI_CODEX_ACCESS_TOKEN can supply a short-lived OAuth access token.
 Use --propose-only when verification runs separately. Pass --feedback FILE to provide prior findings.
 Example: pnpm start --repo /tmp/my-repo --issue /tmp/issue.txt --check 'pnpm test'`;
 

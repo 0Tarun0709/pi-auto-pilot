@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { parseReview } from "../dist/review.js";
 
-function loop(t, scenario) {
+function loop(t, scenario, codex = false) {
   const work = mkdtempSync(join(tmpdir(), "pi-loop-"));
   t.after(() => rmSync(work, { recursive: true, force: true }));
   const base = join(work, "base");
@@ -25,12 +25,12 @@ for arg do
   case "$arg" in
     type=bind,src=*,dst=/target*) mount=\${arg#type=bind,src=}; target=\${mount%%,dst=*} ;;
     type=bind,src=*,dst=/feedback.txt*) mount=\${arg#type=bind,src=}; feedback=\${mount%%,dst=*} ;;
-    ANTHROPIC_API_KEY|OPENAI_API_KEY) key=$arg ;;
+    ANTHROPIC_API_KEY|OPENAI_API_KEY|OPENAI_CODEX_ACCESS_TOKEN) [[ -z \${key:-} ]] || exit 42; key=$arg ;;
   esac
 done
 case " $* " in
   *' --propose-only '*)
-    [[ $key == ANTHROPIC_API_KEY ]]
+    [[ $key == "$EXPECTED_KEY" ]]
     if [[ $target == *candidate-1 ]]; then
       echo first > "$target/value"
     else
@@ -42,6 +42,7 @@ case " $* " in
       echo fixed > "$target/value"
     fi ;;
   *' --review '*)
+    [[ $key == "$EXPECTED_KEY" ]]
     if [[ $target == *snapshot-2 ]]; then
       grep -q 'Please fix the value' "$feedback"
       ! grep -q 'wrong value' "$feedback"
@@ -62,7 +63,9 @@ esac
 `, { mode: 0o755 });
   const result = spawnSync("bash", ["scripts/propose-loop.sh", base, work], {
     encoding: "utf8", env: { ...process.env, PATH: `${work}:${process.env.PATH}`, SCENARIO: scenario,
-      MODEL: "anthropic/claude-sonnet-4-6", ANTHROPIC_API_KEY: "fixture-key", VERIFY_COMMAND: "fixture check" },
+      MODEL: codex ? "openai-codex/gpt-6.2-sol" : "anthropic/claude-sonnet-4-6",
+      EXPECTED_KEY: codex ? "OPENAI_CODEX_ACCESS_TOKEN" : "ANTHROPIC_API_KEY",
+      ANTHROPIC_API_KEY: "fixture-key", OPENAI_CODEX_ACCESS_TOKEN: "fixture-token", VERIFY_COMMAND: "fixture check" },
   });
   return { result, patch: join(work, "artifact", "fix.patch"), report: join(work, "artifact", "result.txt") };
 }
@@ -90,6 +93,12 @@ test("retries with review and check feedback, then exports only the passing patc
   assert.match(output, /^\+fixed$/m);
   assert.doesNotMatch(output, /verification-mutated/);
   assert.match(readFileSync(report, "utf8"), /advisory findings: 1.*attempt 2/);
+});
+
+test("forwards only the selected Codex token to the model containers, not verification", (t) => {
+  const { result, patch } = loop(t, "pass", true);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(existsSync(patch), true);
 });
 
 test("stops at three attempts when review rejects patches even if checks pass", (t) => {
