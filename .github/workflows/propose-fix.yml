@@ -31,6 +31,7 @@ jobs:
     outputs:
       base_sha: ${{ steps.snapshot.outputs.sha }}
       base_branch: ${{ steps.intake.outputs.branch }}
+      target_visibility: ${{ steps.intake.outputs.visibility }}
     env:
       TARGET_REPO: ${{ vars.AUTOFIX_TARGET_REPO }}
       ISSUE: ${{ inputs.issue }}
@@ -41,25 +42,17 @@ jobs:
 
       - name: Read issue from configured target
         id: intake
-        run: |
-          [[ "$TARGET_REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { echo 'Set AUTOFIX_TARGET_REPO to owner/repo'; exit 1; }
-          [[ "$ISSUE" =~ ^[1-9][0-9]{0,9}$ ]] || { echo 'Enter a positive issue number'; exit 1; }
-          repo=$(curl -fsS --max-time 20 "https://api.github.com/repos/$TARGET_REPO")
-          jq -e '.visibility == "public" and (.archived | not)' <<< "$repo" >/dev/null || {
-            echo 'Configure a public, non-archived target'; exit 1;
-          }
-          branch=$(jq -er .default_branch <<< "$repo")
-          git check-ref-format "refs/heads/$branch"
-          printf 'branch=%s\n' "$branch" >> "$GITHUB_OUTPUT"
-          curl -fsS --max-time 20 "https://api.github.com/repos/$TARGET_REPO/issues/$ISSUE" > "$RUNNER_TEMP/issue.json"
-          jq -er 'select(.state == "open" and .pull_request == null) | "Issue #\(.number): \(.title)\n\n\(.body // "")"' \
-            "$RUNNER_TEMP/issue.json" > "$RUNNER_TEMP/issue.txt"
+        env:
+          AUTOFIX_READ_TOKEN: ${{ secrets.AUTOFIX_READ_TOKEN }}
+          RUNNER_REPO_VISIBILITY: ${{ github.event.repository.visibility }}
+        run: bash scripts/read-issue.sh
 
-      - name: Check out public target
+      - name: Check out target
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: ${{ vars.AUTOFIX_TARGET_REPO }}
           ref: refs/heads/${{ steps.intake.outputs.branch }}
+          token: ${{ steps.intake.outputs.visibility == 'private' && secrets.AUTOFIX_READ_TOKEN || github.token }}
           path: target
           persist-credentials: false
 
@@ -110,6 +103,7 @@ jobs:
         with:
           repository: ${{ vars.AUTOFIX_TARGET_REPO }}
           ref: ${{ needs.propose.outputs.base_sha }}
+          token: ${{ needs.propose.outputs.target_visibility == 'private' && secrets.AUTOFIX_PUBLISH_TOKEN || github.token }}
           path: target
           persist-credentials: false
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
