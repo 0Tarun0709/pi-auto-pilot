@@ -23,7 +23,9 @@ function fixture(t) {
   return {
     base, candidate, patch, git,
     run: () => spawnSync("bash", ["scripts/make-patch.sh", base, candidate, patch], { encoding: "utf8" }),
-    validate: () => spawnSync("bash", [join(process.cwd(), "scripts/validate-patch.sh"), patch], { cwd: base, encoding: "utf8" }),
+    validate: (allowWeb = false) => spawnSync("bash", [join(process.cwd(), "scripts/validate-patch.sh"), patch], {
+      cwd: base, encoding: "utf8", env: { ...process.env, ALLOW_WEB: String(allowWeb) },
+    }),
   };
 }
 
@@ -106,7 +108,7 @@ test("publisher rejects workflow changes, executable files and installed package
   mkdirSync(join(candidate, ".github", "workflows"), { recursive: true });
   writeFileSync(join(candidate, ".github", "workflows", "bad.yml"), "name: example\n");
   assert.equal(run().status, 0);
-  assert.match(validate().stderr, /outside the publishing policy/);
+  assert.match(validate(true).stderr, /outside the publishing policy/);
   git("reset", "--quiet", "HEAD");
   rmSync(join(candidate, ".github"), { recursive: true });
   writeFileSync(join(candidate, "src", "script.sh"), "exit 0\n", { mode: 0o755 });
